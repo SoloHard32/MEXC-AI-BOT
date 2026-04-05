@@ -467,13 +467,13 @@ class BotWebWindow(QMainWindow):
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_runtime)
-        self.timer.start(450)
-        self._runtime_timer_interval_ms = 450
+        self.timer.start(700)
+        self._runtime_timer_interval_ms = 700
 
         self.log_timer = QTimer(self)
         self.log_timer.timeout.connect(self._drain_log_queue)
-        self.log_timer.start(220)
-        self._log_timer_interval_ms = 220
+        self.log_timer.start(420)
+        self._log_timer_interval_ms = 420
 
         self.proc_watchdog_timer = QTimer(self)
         self.proc_watchdog_timer.timeout.connect(self._check_proc_op_timeout)
@@ -2385,8 +2385,8 @@ class BotWebWindow(QMainWindow):
                 "advisory_mute_sec": round(_safe_float(advisory_status.get("mute_for_sec"), 0.0), 1),
             },
             "warnings": warnings,
-            "recent_orders": orders[:30],
-            "logs": list(self._log_all)[-180:],
+            "recent_orders": orders[:16],
+            "logs": list(self._log_all)[-80:],
             "log_counts": {
                 "all": len(self._log_all),
                 "trade": len(self._log_trade),
@@ -2394,11 +2394,11 @@ class BotWebWindow(QMainWindow):
                 "error": len(self._log_error),
             },
             "telemetry": {
-                "ai_quality": telemetry.get("ai_quality", []) if isinstance(telemetry.get("ai_quality", []), list) else [],
-                "expected_edge": telemetry.get("expected_edge", []) if isinstance(telemetry.get("expected_edge", []), list) else [],
-                "backend_health": engine_backend_status.get("health_series", []) if isinstance(engine_backend_status.get("health_series", []), list) else [],
-                "backend_snapshot_latency": engine_backend_status.get("snapshot_latency_series", []) if isinstance(engine_backend_status.get("snapshot_latency_series", []), list) else [],
-                "backend_order_latency": engine_backend_status.get("order_latency_series", []) if isinstance(engine_backend_status.get("order_latency_series", []), list) else [],
+                "ai_quality": (telemetry.get("ai_quality", []) if isinstance(telemetry.get("ai_quality", []), list) else [])[-32:],
+                "expected_edge": (telemetry.get("expected_edge", []) if isinstance(telemetry.get("expected_edge", []), list) else [])[-32:],
+                "backend_health": (engine_backend_status.get("health_series", []) if isinstance(engine_backend_status.get("health_series", []), list) else [])[-32:],
+                "backend_snapshot_latency": (engine_backend_status.get("snapshot_latency_series", []) if isinstance(engine_backend_status.get("snapshot_latency_series", []), list) else [])[-32:],
+                "backend_order_latency": (engine_backend_status.get("order_latency_series", []) if isinstance(engine_backend_status.get("order_latency_series", []), list) else [])[-32:],
                 "candles": chart_candles,
                 "symbol": _sym(str(live.get("symbol", "-"))),
                 "timeframe": str(getattr(self, "mode", "") or "1m"),
@@ -2519,7 +2519,24 @@ class BotWebWindow(QMainWindow):
                     self._enforce_single_bot_process(force=False)
             except Exception:
                 pass
-            self.bridge.stateChanged.emit(json.dumps(state, ensure_ascii=False))
+            now_ts = time.time()
+            header_sig = dict(state.get("header", {}) if isinstance(state.get("header"), dict) else {})
+            header_sig.pop("ts", None)
+            proc_sig = dict(state.get("proc", {}) if isinstance(state.get("proc"), dict) else {})
+            if "elapsed_sec" in proc_sig:
+                proc_sig["elapsed_sec"] = round(_safe_float(proc_sig.get("elapsed_sec"), 0.0), 0)
+            state_sig_obj = dict(state)
+            state_sig_obj["header"] = header_sig
+            state_sig_obj["proc"] = proc_sig
+            state_sig = json.dumps(state_sig_obj, ensure_ascii=False, separators=(",", ":"))
+            should_emit = (
+                state_sig != str(getattr(self, "_last_state_sig", ""))
+                or (now_ts - float(getattr(self, "_last_state_emit_ts", 0.0))) >= 1.2
+            )
+            if should_emit:
+                self._last_state_sig = state_sig
+                self._last_state_emit_ts = now_ts
+                self.bridge.stateChanged.emit(json.dumps(state, ensure_ascii=False, separators=(",", ":")))
             self._refresh_live_dialog()
             self._auto_refresh_reports_if_needed(state)
             self._watchdog_tick(state)
@@ -2542,11 +2559,11 @@ class BotWebWindow(QMainWindow):
                 proc_busy = bool(self._proc_op_busy)
             ui_throttled = self.isMinimized() or (not self.isActiveWindow())
             if ui_throttled:
-                target_runtime = 1400 if (running or proc_busy) else 2000
-                target_log = 520 if (running or proc_busy) else 800
+                target_runtime = 1800 if (running or proc_busy) else 2400
+                target_log = 900 if (running or proc_busy) else 1200
             else:
-                target_runtime = 380 if (running or proc_busy) else 900
-                target_log = 180 if (running or proc_busy) else 320
+                target_runtime = 700 if (running or proc_busy) else 1300
+                target_log = 380 if (running or proc_busy) else 650
 
             if target_runtime != int(getattr(self, "_runtime_timer_interval_ms", 0)):
                 self.timer.setInterval(int(target_runtime))
