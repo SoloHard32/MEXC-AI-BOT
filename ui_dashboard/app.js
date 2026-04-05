@@ -6,6 +6,9 @@ let _chartRenderSig = '';
 let _pendingState = null;
 let _renderQueued = false;
 let _lastLocaleSig = '';
+let _lastRenderAt = 0;
+let _renderTimer = null;
+const RENDER_MIN_INTERVAL_MS = 420;
 
 function esc(s){ return String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
 const RIGHT_PANEL_KEYS = ['warnings', 'training', 'market', 'guard'];
@@ -126,7 +129,13 @@ function tr(key){
 function setKV(elId, rows){
   const el = document.getElementById(elId);
   if (!el) return;
-  el.innerHTML = rows.map(([k,v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('');
+  const html = rows.map(([k, v, cls]) => {
+    const extra = cls ? ` ${esc(cls)}` : '';
+    return `<div class="k${extra}">${esc(k)}</div><div class="v${extra}">${esc(v)}</div>`;
+  }).join('');
+  if (el.dataset.renderHtml === html) return;
+  el.dataset.renderHtml = html;
+  el.innerHTML = html;
 }
 
 function displayLivePrice(rawPrice, status){
@@ -291,7 +300,7 @@ function renderLogs(lines){
   _logsRenderSig = sig;
   const filtered = lines.filter(l => (!q || l.toLowerCase().includes(q)) && (!imp || important(l)) && matchTab(l));
   // Newest first: fresh logs must be shown from top to bottom.
-  const compact = filtered.slice(-48).reverse();
+  const compact = filtered.slice(-24).reverse();
   box.innerHTML = compact.map(line => {
     const [txt, cls] = tagFor(line);
     return `<div class="log-row ${cls}"><span class="tag ${cls}">${txt}</span>${esc(translateLogLine(line))}</div>`;
@@ -342,16 +351,16 @@ function drawChart(payload, status){
       v: Number(x?.v || 0),
     }))
     .filter(x => x.h > 0 && x.l > 0 && x.c > 0)
-    .slice(-80);
+    .slice(-48);
 
   if (!candles.length) {
     const q = Array.isArray(payload?.ai_quality) ? payload.ai_quality.map(Number).filter(Number.isFinite) : [];
     const e = Array.isArray(payload?.expected_edge) ? payload.expected_edge.map(Number).filter(Number.isFinite).map(v => v * 100) : [];
     const bh = Array.isArray(payload?.backend_health) ? payload.backend_health.map(Number).filter(Number.isFinite) : [];
     const series = [
-      { key: 'quality', label: tr('labels.telem_quality'), color: '#f3c44f', values: q.slice(-80), valueSuffix: '' },
-      { key: 'edge', label: tr('labels.telem_edge'), color: '#9d63ff', values: e.slice(-80), valueSuffix: '%' },
-      { key: 'backend', label: tr('labels.telem_backend'), color: '#00d8a8', values: bh.slice(-80), valueSuffix: '%' },
+      { key: 'quality', label: tr('labels.telem_quality'), color: '#f3c44f', values: q.slice(-48), valueSuffix: '' },
+      { key: 'edge', label: tr('labels.telem_edge'), color: '#9d63ff', values: e.slice(-48), valueSuffix: '%' },
+      { key: 'backend', label: tr('labels.telem_backend'), color: '#00d8a8', values: bh.slice(-48), valueSuffix: '%' },
     ].filter(item => item.values.length > 1);
 
     if (!series.length) {
@@ -650,7 +659,7 @@ function render(st){
     [tr('labels.symbol'), s.symbol],
     [tr('labels.cycle'), s.cycle],
     [tr('labels.price'), livePriceText],
-    [tr('labels.signal_reason'), translateReasonLine(signalReason)],
+    [tr('labels.signal_reason'), translateReasonLine(signalReason), 'stack'],
   ]);
   const b = st.balance || {};
   setKV('balanceCard', [
@@ -700,7 +709,14 @@ function render(st){
   const warns = st.warnings || [];
   const signalExplain = Array.isArray(s.signal_explainer) ? s.signal_explainer.slice(0, 2).map(translateReasonLine) : [];
   const compactWarns = [...signalExplain, ...warns.map(translateWarningLine)].slice(0, 3);
-  document.getElementById('warnBox').innerHTML = compactWarns.length ? compactWarns.map(w => `<div>• ${esc(w)}</div>`).join('') : tr('labels.no_critical');
+  const warnBox = document.getElementById('warnBox');
+  if (warnBox) {
+    const warnHtml = compactWarns.length ? compactWarns.map(w => `<div>• ${esc(w)}</div>`).join('') : tr('labels.no_critical');
+    if (warnBox.dataset.renderHtml !== warnHtml) {
+      warnBox.dataset.renderHtml = warnHtml;
+      warnBox.innerHTML = warnHtml;
+    }
+  }
 
   renderLogs(st.logs || []);
   drawChart(st.telemetry || {}, s);
@@ -718,7 +734,10 @@ function render(st){
     guardBadge.className = 'small-badge ' + (gd.locked ? 'warn' : 'ok');
   }
 
-  renderLiveModal(st);
+  const liveModal = document.getElementById('liveModal');
+  if (liveModal && !liveModal.classList.contains('hidden')) {
+    renderLiveModal(st);
+  }
 
   const startBtn = document.querySelector('button[data-act="startBot"]');
   const stopBtn = document.querySelector('button[data-act="stopBot"]');
@@ -737,17 +756,32 @@ function render(st){
 }
 
 function flushLatestState(){
+  if (_renderTimer) {
+    clearTimeout(_renderTimer);
+    _renderTimer = null;
+  }
   _renderQueued = false;
   if (document.hidden) return;
   const next = _pendingState;
   _pendingState = null;
-  if (next) render(next);
+  if (!next) return;
+  _lastRenderAt = Date.now();
+  render(next);
 }
 
 function scheduleRender(st){
   _pendingState = st;
   if (document.hidden || _renderQueued) return;
+  const now = Date.now();
+  const delay = Math.max(0, RENDER_MIN_INTERVAL_MS - (now - _lastRenderAt));
   _renderQueued = true;
+  if (delay > 0) {
+    _renderTimer = window.setTimeout(() => {
+      _renderTimer = null;
+      window.requestAnimationFrame(flushLatestState);
+    }, delay);
+    return;
+  }
   window.requestAnimationFrame(flushLatestState);
 }
 

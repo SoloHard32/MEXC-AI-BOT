@@ -31,6 +31,13 @@
 
 ### Последние обновления
 
+- Подровнен desktop GUI:
+  - блоки `Баланс / AI / Training / Market / Guard` больше не должны выпирать за границы карточек
+  - длинные значения и объяснения корректно переносятся внутри своих панелей
+- Уменьшена нагрузка на GUI:
+  - снижена частота runtime-refresh
+  - урезан объём логов и telemetry-серий, которые отправляются во frontend
+  - уменьшено число лишних одинаковых state-update в WebView
 - Улучшена стабильность desktop GUI:
   - исправлен пустой/зависший экран после старта
   - добавлена более надёжная обработка stale runtime-state и раннего падения backend-процесса
@@ -163,6 +170,13 @@ Autonomous AI trading bot for MEXC Spot with desktop GUI (PySide6 + WebView), li
 
 ### Recent Updates
 
+- Desktop GUI layout was hardened:
+  - `Balance / AI / Training / Market / Guard` blocks are no longer expected to spill outside card boundaries
+  - long values and explanations now wrap correctly inside their panels
+- GUI load was reduced:
+  - runtime refresh was throttled further
+  - log and telemetry payloads sent to the frontend were reduced
+  - duplicate WebView state updates are now filtered more aggressively
 - Improved desktop GUI stability:
   - fixed empty/frozen screen after start
   - added safer stale runtime-state cleanup and early backend-exit handling
