@@ -1,5 +1,5 @@
 mexc-exchange-api>=0.0.126
-numpy>=1.21.0
+numpy>=2.4.4
 python-dotenv>=1.0.0
 ccxt
 aiohttp>=3.9.0
