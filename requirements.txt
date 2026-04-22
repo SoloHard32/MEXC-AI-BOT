@@ -1,4 +1,4 @@
-mexc-exchange-api>=0.0.126
+mexc-exchange-api>=0.0.129
 numpy>=1.21.0
 python-dotenv>=1.0.0
 ccxt
